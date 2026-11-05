@@ -1,9 +1,9 @@
-# Reference Site Extension (PCMS-EXT-T018)
+# Reference Site Extension
 
 A complete, working example of a site-specific extension built only on the
-public M14 extension contracts — **client logic is added without patching
+public extension contracts — **client logic is added without patching
 Core**. Use it as the template for real site modules
-(`Progressive_CMS_Extensions_Compatibility_Updates_v1_Spec.md` §34).
+through the documented extension contracts.
 
 ## What it demonstrates
 
@@ -44,8 +44,7 @@ path, the database or an Admin action.
 
 `deploy → install (applies the extension migration) → enable → capability
 visible → event/validator contributions active → disable (contributions
-gone) → uninstall with retain (data preserved)`. The executable proof lives
-in `tests/extensions/reference-site-extension.test.ts`.
+gone) → uninstall with retain (data preserved)`.
 
 ## Boundaries
 

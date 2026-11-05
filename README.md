@@ -4,7 +4,7 @@ First-party extension packages for Progressive CMS (ADR-0017): small,
 individually versioned trusted packages consumed by the platform at
 **build time** through `extensions/first-party.lock.json` (exact version +
 content sha256). No runtime loading, no marketplace — trusted code, static
-composition (Extensions spec §52).
+composition.
 
 ## Layout
 

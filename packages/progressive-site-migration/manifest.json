@@ -1,7 +1,7 @@
 {
   "id": "progressive.site-migration",
   "name": "Progressive Site Migration",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "extension_contract": "2.0",
   "cms_compatibility": ">=1.0.0-rc.1 <2.0.0",
   "requires": [],

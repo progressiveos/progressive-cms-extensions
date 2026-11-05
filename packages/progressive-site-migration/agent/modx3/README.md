@@ -26,7 +26,7 @@ cms migrate modx3 --endpoint https://old-site.example/pcms-agent.php \
 
 - `redirects.csv` — URL-план: удалённые → 410, переименованные (по
   `--map`/истории SEO Suite) → 301; `cms redirects validate` → `apply`;
-- `canonical.csv` — план «старый URL = канонический путь» (§61);
+- `canonical.csv` — план «старый URL = канонический путь»;
 - `bundle/` — готовый `.pcpub`-воркспейс: `content/*.pcmd` (route.path =
   старый URI, контент HTML → markdown через turndown, картинки вынесены в
   image-блоки с `bundle:assets/...`), `assets/` (скачанные картинки),
