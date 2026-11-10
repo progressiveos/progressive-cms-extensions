@@ -1,9 +1,9 @@
 {
   "id": "progressive-payments.alipay",
   "name": "Alipay payment provider",
-  "version": "1.0.4",
+  "version": "1.0.7",
   "extension_contract": "2.0",
-  "cms_compatibility": ">=1.0.0-rc.1 <2.0.0",
+  "cms_compatibility": ">=1.0.0-rc.37.1 <2.0.0",
   "entrypoint": {
     "type": "module"
   },

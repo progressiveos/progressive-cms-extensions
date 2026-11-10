@@ -31,6 +31,15 @@ interface CachedToken {
 export class PayPalProvider implements PaymentProvider {
   readonly providerType = "paypal";
   readonly secretRequirements = ["clientId", "clientSecret", "webhookId"] as const;
+  /** The client id identifies the REST application (merchant); the secret and
+   * the webhook id rotate. Both live and sandbox origins are declared. */
+  readonly merchantIdentitySlots = ["clientId"] as const;
+  readonly trustedEndpointOrigins = [
+    "https://api-m.paypal.com",
+    "https://api-m.sandbox.paypal.com",
+  ] as const;
+  /** Where historical (pre-policy) calls actually went: the built-in default. */
+  readonly defaultEndpointOrigins = ["https://api-m.paypal.com"] as const;
   readonly configSchema: Record<string, unknown> = {
     type: "object",
     additionalProperties: false,
@@ -49,6 +58,14 @@ export class PayPalProvider implements PaymentProvider {
     this.config = config;
   }
 
+  /** CORE-PAYMENTS-ADMIN-CONFIG-01: a fresh adapter per call carrying THIS
+   * connection's saved settings. The OAuth token cache therefore belongs to
+   * one call and can never leak between two merchant connections. */
+  withConfig(config: Readonly<Record<string, unknown>>): PayPalProvider {
+    const apiBase = typeof config["apiBase"] === "string" ? config["apiBase"] : undefined;
+    return new PayPalProvider(apiBase === undefined ? {} : { apiBase });
+  }
+
   capabilities(): PaymentProviderCapabilities {
     return { cancel: true, refund: true, providerIdempotency: true, statusSync: true };
   }
@@ -63,6 +80,7 @@ export class PayPalProvider implements PaymentProvider {
     ).toString("base64");
     const response = await fetch(`${base}/v1/oauth2/token`, {
       method: "POST",
+      redirect: "error",
       headers: {
         authorization: `Basic ${auth}`,
         "content-type": "application/x-www-form-urlencoded",
@@ -92,6 +110,7 @@ export class PayPalProvider implements PaymentProvider {
     const token = await this.oauthToken(secrets);
     const response = await fetch(`${base}${path}`, {
       method: init.method,
+      redirect: "error",
       headers: {
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
@@ -212,6 +231,7 @@ export class PayPalProvider implements PaymentProvider {
     const token = await this.oauthToken(secrets);
     const response = await fetch(`${base}/v1/notifications/verify-webhook-signature`, {
       method: "POST",
+      redirect: "error",
       headers: {
         authorization: `Bearer ${token}`,
         "content-type": "application/json",

@@ -27,6 +27,13 @@ function statusOf(providerStatus: string): NormalizedProviderOutcome {
 export class StripeProvider implements PaymentProvider {
   readonly providerType = "stripe";
   readonly secretRequirements = ["secretKey", "webhookSecret"] as const;
+  /** A Stripe secret key names the account, but the platform cannot tell a key
+   * rotation from an account switch, so it is NOT treated as an immutable
+   * identity field: rotating it on a live connection must stay possible. */
+  readonly merchantIdentitySlots = [] as const;
+  readonly trustedEndpointOrigins = ["https://api.stripe.com"] as const;
+  /** Where historical (pre-policy) calls actually went: the built-in default. */
+  readonly defaultEndpointOrigins = ["https://api.stripe.com"] as const;
   readonly configSchema: Record<string, unknown> = {
     type: "object",
     additionalProperties: false,
@@ -45,6 +52,19 @@ export class StripeProvider implements PaymentProvider {
     this.config = config;
   }
 
+  /** CORE-PAYMENTS-ADMIN-CONFIG-01: a fresh adapter per call carrying THIS
+   * connection's saved settings. */
+  withConfig(config: Readonly<Record<string, unknown>>): StripeProvider {
+    const apiBase = typeof config["apiBase"] === "string" ? config["apiBase"] : undefined;
+    const tolerance = config["webhookToleranceSeconds"];
+    return new StripeProvider({
+      ...(apiBase === undefined ? {} : { apiBase }),
+      ...(typeof tolerance === "number" && Number.isInteger(tolerance)
+        ? { webhookToleranceSeconds: tolerance }
+        : {}),
+    });
+  }
+
   capabilities(): PaymentProviderCapabilities {
     return { cancel: true, refund: true, providerIdempotency: true, statusSync: true };
   }
@@ -57,6 +77,7 @@ export class StripeProvider implements PaymentProvider {
     const base = this.config.apiBase ?? DEFAULT_API_BASE;
     const response = await fetch(`${base}${path}`, {
       method: init.method,
+      redirect: "error",
       headers: {
         authorization: `Bearer ${secrets.values["secretKey"] ?? ""}`,
         ...(init.form === undefined ? {} : { "content-type": "application/x-www-form-urlencoded" }),

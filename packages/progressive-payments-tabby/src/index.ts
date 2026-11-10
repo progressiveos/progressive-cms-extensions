@@ -28,6 +28,10 @@ function statusOf(providerStatus: string): NormalizedProviderOutcome {
 export class TabbyProvider implements PaymentProvider {
   readonly providerType = "tabby";
   readonly secretRequirements = ["merchantCode", "secretKey", "webhookSecret"] as const;
+  readonly merchantIdentitySlots = ["merchantCode"] as const;
+  readonly trustedEndpointOrigins = ["https://api.tabby.ai"] as const;
+  /** Where historical (pre-policy) calls actually went: the built-in default. */
+  readonly defaultEndpointOrigins = ["https://api.tabby.ai"] as const;
   readonly configSchema: Record<string, unknown> = {
     type: "object",
     additionalProperties: false,
@@ -46,6 +50,18 @@ export class TabbyProvider implements PaymentProvider {
     this.config = config;
   }
 
+  /** CORE-PAYMENTS-ADMIN-CONFIG-01: a fresh adapter per call carrying THIS
+   * connection's saved settings. */
+  withConfig(config: Readonly<Record<string, unknown>>): TabbyProvider {
+    const apiBase = typeof config["apiBase"] === "string" ? config["apiBase"] : undefined;
+    const signatureHeader =
+      typeof config["signatureHeader"] === "string" ? config["signatureHeader"] : undefined;
+    return new TabbyProvider({
+      ...(apiBase === undefined ? {} : { apiBase }),
+      ...(signatureHeader === undefined ? {} : { signatureHeader }),
+    });
+  }
+
   capabilities(): PaymentProviderCapabilities {
     // Tabby has no merchant-side cancel of an authorized BNPL plan.
     return { cancel: false, refund: true, providerIdempotency: false, statusSync: true };
@@ -59,6 +75,7 @@ export class TabbyProvider implements PaymentProvider {
     const base = this.config.apiBase ?? DEFAULT_API_BASE;
     const response = await fetch(`${base}${path}`, {
       method: init.method,
+      redirect: "error",
       headers: {
         authorization: `Bearer ${secrets.values["secretKey"] ?? ""}`,
         "content-type": "application/json",

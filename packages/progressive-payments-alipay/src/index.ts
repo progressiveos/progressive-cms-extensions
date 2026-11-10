@@ -58,6 +58,13 @@ function parseForm(body: string): Record<string, string> {
 export class AlipayProvider implements PaymentProvider {
   readonly providerType = "alipay";
   readonly secretRequirements = ["appId", "privateKey"] as const;
+  readonly merchantIdentitySlots = ["appId"] as const;
+  /** Async notifications cannot be verified without the platform public key:
+   * a draft may omit it, an enabled connection may not. */
+  readonly callbackConfigRequirements = ["alipayPublicKey"] as const;
+  readonly trustedEndpointOrigins = ["https://openapi.alipay.com"] as const;
+  /** Where historical (pre-policy) calls actually went: the built-in default. */
+  readonly defaultEndpointOrigins = ["https://openapi.alipay.com"] as const;
   readonly configSchema: Record<string, unknown> = {
     type: "object",
     additionalProperties: false,
@@ -74,6 +81,18 @@ export class AlipayProvider implements PaymentProvider {
 
   constructor(config: { alipayPublicKey?: string; gatewayUrl?: string } = {}) {
     this.config = config;
+  }
+
+  /** CORE-PAYMENTS-ADMIN-CONFIG-01: a fresh adapter per call carrying THIS
+   * connection's saved settings. Nothing is cached on the shared registry. */
+  withConfig(config: Readonly<Record<string, unknown>>): AlipayProvider {
+    const alipayPublicKey =
+      typeof config["alipayPublicKey"] === "string" ? config["alipayPublicKey"] : undefined;
+    const gatewayUrl = typeof config["gatewayUrl"] === "string" ? config["gatewayUrl"] : undefined;
+    return new AlipayProvider({
+      ...(alipayPublicKey === undefined ? {} : { alipayPublicKey }),
+      ...(gatewayUrl === undefined ? {} : { gatewayUrl }),
+    });
   }
 
   capabilities(): PaymentProviderCapabilities {
@@ -98,6 +117,7 @@ export class AlipayProvider implements PaymentProvider {
     const gateway = this.config.gatewayUrl ?? DEFAULT_GATEWAY;
     const response = await fetch(gateway, {
       method: "POST",
+      redirect: "error",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(params),
     });
