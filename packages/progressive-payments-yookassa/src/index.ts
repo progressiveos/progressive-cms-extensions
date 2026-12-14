@@ -47,9 +47,94 @@ function refundStatusOf(status: unknown): NormalizedProviderOutcome {
 
 interface YooKassaPayment {
   id: string;
+  payment_id?: string;
   status: string;
   paid?: boolean;
   amount?: { value?: string; currency?: string };
+  confirmation?: { type?: string; confirmation_url?: string };
+  metadata?: { pcms_payment_id?: string };
+}
+
+function refundIdentity(object: YooKassaPayment) {
+  const value = object.amount?.value;
+  const currency = object.amount?.currency;
+  if (
+    typeof object.id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(object.id) ||
+    typeof object.payment_id !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(object.payment_id) ||
+    typeof value !== "string" || !/^(0|[1-9]\d{0,11})\.\d{2}$/.test(value) || Number(value) <= 0 ||
+    typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)
+  ) throw new PaymentError("PAYMENT_INBOUND_INVALID", "invalid YooKassa refund identity or amount");
+  return {
+    externalRefundId: object.id,
+    externalPaymentId: object.payment_id,
+    amount: Number(value),
+    currency,
+  };
+}
+
+function confirmationUrl(payment: YooKassaPayment): string | undefined {
+  const confirmation = payment.confirmation;
+  if (payment.status !== "pending" || confirmation?.type !== "redirect") return undefined;
+  const raw = confirmation.confirmation_url;
+  if (typeof raw !== "string" || /[\s\\]/.test(raw)) return undefined;
+  const url = URL.parse(raw);
+  if (
+    !url ||
+    (url.origin !== "https://yoomoney.ru" && url.origin !== "https://yookassa.ru") ||
+    !url.pathname.startsWith("/checkout/") ||
+    url.username ||
+    url.password
+  )
+    return undefined;
+  return url.href;
+}
+
+function receiptFor(input: Pick<ProviderCreateInput, "amount" | "currency" | "receipt">) {
+  const receipt = input.receipt;
+  if (receipt === undefined) return undefined;
+  const { email, phone } = receipt.customer ?? {};
+  if (
+    (!email && !phone) ||
+    (email !== undefined && (typeof email !== "string" || !/^[^\s@]+@[^\s@]+$/.test(email))) ||
+    (phone !== undefined && (typeof phone !== "string" || !/^\d{4,15}$/.test(phone))) ||
+    !Array.isArray(receipt.items) ||
+    receipt.items.length < 1 ||
+    receipt.items.length > 100
+  )
+    throw new PaymentError("PAYMENT_REQUEST_INVALID", "invalid receipt contact or item count");
+
+  let total = 0;
+  const items = receipt.items.map((item) => {
+    if (
+      !item ||
+      typeof item.description !== "string" ||
+      !item.description.trim() ||
+      item.description.length > 128 ||
+      !Number.isSafeInteger(item.quantity) ||
+      item.quantity < 1 ||
+      !Number.isSafeInteger(item.unitAmountMinor) ||
+      item.unitAmountMinor < 1 ||
+      !Number.isSafeInteger(item.vatCode) ||
+      item.vatCode < 1 ||
+      typeof item.paymentMode !== "string" ||
+      !/^[a-z_]{1,32}$/.test(item.paymentMode) ||
+      typeof item.paymentSubject !== "string" ||
+      !/^[a-z_]{1,64}$/.test(item.paymentSubject)
+    )
+      throw new PaymentError("PAYMENT_REQUEST_INVALID", "invalid receipt item");
+    total += item.unitAmountMinor * item.quantity;
+    return {
+      description: item.description,
+      quantity: String(item.quantity),
+      amount: { value: (item.unitAmountMinor / 100).toFixed(2), currency: input.currency },
+      vat_code: item.vatCode,
+      payment_mode: item.paymentMode,
+      payment_subject: item.paymentSubject,
+    };
+  });
+  if (!Number.isSafeInteger(total) || total !== Math.round(input.amount * 100))
+    throw new PaymentError("PAYMENT_REQUEST_INVALID", "receipt total differs from payment amount");
+  return { customer: { email, phone }, items };
 }
 
 /** Parsed address: 4 = IPv4 (32 bits), 6 = IPv6 (128 bits). */
@@ -169,6 +254,8 @@ function clientIpOf(request: InboundRequestView): string | null {
 
 export class YooKassaProvider implements PaymentProvider {
   readonly providerType = "yookassa";
+  readonly acceptsReceipt = true;
+  readonly requiresPartialRefundReceipt = true;
   readonly secretRequirements = ["shopId", "secretKey"] as const;
   /** The shop id identifies the MERCHANT ACCOUNT; the secret key rotates. */
   readonly merchantIdentitySlots = ["shopId"] as const;
@@ -263,12 +350,13 @@ export class YooKassaProvider implements PaymentProvider {
   private async call(
     secrets: PaymentSecrets,
     path: string,
-    init: { method: string; body?: unknown; idempotencyKey?: string },
+    init: { method: string; body?: unknown; idempotencyKey?: string; signal?: AbortSignal },
   ): Promise<YooKassaPayment> {
     const base = this.config.apiBase ?? DEFAULT_API_BASE;
     const response = await fetch(`${base}${path}`, {
       method: init.method,
       redirect: "error",
+      ...(init.signal === undefined ? {} : { signal: init.signal }),
       headers: {
         authorization: this.auth(secrets),
         "content-type": "application/json",
@@ -281,7 +369,13 @@ export class YooKassaProvider implements PaymentProvider {
       // operation succeeded — the result must be established separately. Such
       // answers (and throttling) are UNKNOWN outcomes, never a validation
       // refusal that would free the amount for a second attempt.
-      const unknown = response.status >= 500 || response.status === 429;
+      // Never include the provider body (which can echo fiscal fields) in diagnostics.
+      if (path === "/refunds" && response.status === 400) {
+        const result = await response.json().catch(() => null) as { parameter?: unknown } | null;
+        if (typeof result?.parameter === "string" && /^receipt(?:$|[.\[])/.test(result.parameter))
+          throw new PaymentError("PAYMENT_REQUEST_INVALID", "RECEIPT_REJECTED");
+      }
+      const unknown = response.status >= 500 || [408, 409, 429].includes(response.status);
       throw new PaymentError(
         unknown ? "PAYMENT_PROVIDER_UNAVAILABLE" : "PAYMENT_REQUEST_INVALID",
         `yookassa ${init.method} ${path} → HTTP ${response.status}${
@@ -296,6 +390,8 @@ export class YooKassaProvider implements PaymentProvider {
     input: ProviderCreateInput,
     secrets: PaymentSecrets,
   ): Promise<ProviderCreateResult> {
+    const returnUrl = input.returnUrl ?? input.callbackUrl;
+    const receipt = receiptFor(input);
     const payment = await this.call(secrets, "/payments", {
       method: "POST",
       idempotencyKey: input.idempotencyKey,
@@ -304,15 +400,18 @@ export class YooKassaProvider implements PaymentProvider {
         capture: true,
         ...(input.description === undefined ? {} : { description: input.description }),
         metadata: { pcms_payment_id: input.paymentId },
+        ...(receipt === undefined ? {} : { receipt }),
         confirmation: {
           type: "redirect",
-          ...(input.callbackUrl === undefined ? {} : { return_url: input.callbackUrl }),
+          ...(returnUrl === undefined ? {} : { return_url: returnUrl }),
         },
       },
     });
+    const paymentUrl = confirmationUrl(payment);
     return {
       externalId: payment.id,
       status: statusOf(payment.status),
+      ...(paymentUrl === undefined ? {} : { paymentUrl }),
       ...(typeof payment.status === "string" ? { providerStatus: payment.status } : {}),
     };
   }
@@ -320,15 +419,27 @@ export class YooKassaProvider implements PaymentProvider {
   async getPayment(
     externalId: string,
     secrets: PaymentSecrets,
+    expected?: Pick<ProviderCreateInput, "paymentId" | "amount" | "currency">,
   ): Promise<{ status: NormalizedProviderOutcome; providerStatus?: string } | null> {
+    let payment: YooKassaPayment;
     try {
-      const payment = await this.call(secrets, `/payments/${encodeURIComponent(externalId)}`, {
+      payment = await this.call(secrets, `/payments/${encodeURIComponent(externalId)}`, {
         method: "GET",
       });
-      return { status: statusOf(payment.status), providerStatus: payment.status };
     } catch {
       return null;
     }
+    if (
+      payment.id !== externalId ||
+      (payment.status === "succeeded" && payment.paid !== true) ||
+      (expected !== undefined &&
+        (payment.amount?.value !== expected.amount.toFixed(2) ||
+          payment.amount?.currency !== expected.currency ||
+          (payment.metadata?.pcms_payment_id !== undefined &&
+            payment.metadata.pcms_payment_id !== expected.paymentId)))
+    )
+      throw new PaymentError("PAYMENT_INBOUND_INVALID", "YooKassa payment identity or amount mismatch");
+    return { status: statusOf(payment.status), providerStatus: payment.status };
   }
 
   async cancelPayment(externalId: string, secrets: PaymentSecrets): Promise<void> {
@@ -347,7 +458,9 @@ export class YooKassaProvider implements PaymentProvider {
     currency: string,
     secrets: PaymentSecrets,
     idempotencyKey?: string,
+    receipt?: ProviderCreateInput["receipt"],
   ): Promise<ProviderRefundResult> {
+    const fiscal = receipt && receiptFor({ receipt, amount, currency });
     // Official contract: POST /v3/refunds with payment_id and amount
     // (https://yookassa.ru/developers/api#create_refund). The idempotency key
     // is the refund intent's stable key, so a retry replays the same refund.
@@ -357,27 +470,38 @@ export class YooKassaProvider implements PaymentProvider {
       body: {
         payment_id: externalId,
         amount: { value: amount.toFixed(2), currency },
+        ...(fiscal && { receipt: fiscal }),
       },
     });
+    if (fiscal) {
+      const verified = refundIdentity(refund);
+      if (verified.externalPaymentId !== externalId || verified.amount !== amount || verified.currency !== currency)
+        throw new PaymentError("PAYMENT_INBOUND_INVALID", "unexpected refund confirmation");
+    }
     // Review Y2: the provider's own refund status decides. "canceled" means
     // the money did NOT come back; "pending" is not a confirmation.
     return { providerRefundId: refund.id, status: refundStatusOf(refund.status) };
   }
 
   /** Documented refund lookup: GET /v3/refunds/{refund_id}. */
-  async getRefund(
-    refundId: string,
-    secrets: PaymentSecrets,
-  ): Promise<{ status: NormalizedProviderOutcome; providerStatus?: string } | null> {
+  async getRefund(refundId: string, secrets: PaymentSecrets) {
+    let refund: YooKassaPayment;
     try {
-      const refund = await this.call(secrets, `/refunds/${encodeURIComponent(refundId)}`, {
+      refund = await this.call(secrets, `/refunds/${encodeURIComponent(refundId)}`, {
         method: "GET",
+        signal: AbortSignal.timeout(3000),
       });
-      return { status: refundStatusOf(refund.status), providerStatus: refund.status };
     } catch {
       // An unknown/transport answer is "cannot confirm", never a verdict.
       return null;
     }
+    if (refund.id !== refundId)
+      throw new PaymentError("PAYMENT_INBOUND_INVALID", "YooKassa refund id mismatch");
+    return {
+      ...refundIdentity(refund),
+      status: refundStatusOf(refund.status),
+      providerStatus: refund.status,
+    };
   }
 
   verifyCallback(request: InboundRequestView): void {
@@ -405,7 +529,21 @@ export class YooKassaProvider implements PaymentProvider {
       event?: string;
       object?: YooKassaPayment & { metadata?: Record<string, string> };
     };
-    const object = body.object ?? { id: "", status: "" };
+    const object: YooKassaPayment = body.object ?? { id: "", status: "" };
+    if (body.event === "refund.succeeded") {
+      if (object.status !== "succeeded")
+        throw new PaymentError("PAYMENT_INBOUND_INVALID", "invalid YooKassa refund status");
+      return {
+        ...refundIdentity(object),
+        providerEventId: `refund.succeeded:${object.id}`,
+        idempotencyKey: null,
+        outcome: "SUCCEEDED",
+        providerStatus: object.status,
+      };
+    }
+    // Never interpret another refund notification as a successful charge.
+    if (body.event?.startsWith("refund.") || object.payment_id !== undefined)
+      throw new PaymentError("PAYMENT_INBOUND_INVALID", "unsupported YooKassa refund event");
     const outcome = statusOf(object.status ?? "");
     return {
       providerEventId: `${body.event ?? "payment"}:${object.id}`,
