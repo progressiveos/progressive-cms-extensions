@@ -1,7 +1,7 @@
 {
   "id": "com.example.reference-site",
   "name": "Reference Site Extension",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "extension_contract": "2.0",
   "cms_compatibility": ">=1.0.0-rc.1 <2.0.0",
   "requires": [

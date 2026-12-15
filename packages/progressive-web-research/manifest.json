@@ -1,7 +1,7 @@
 {
   "id": "progressive.web-research",
   "name": "Progressive Web Research",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "extension_contract": "2.0",
   "cms_compatibility": ">=1.0.0-rc.1 <2.0.0",
   "data_policy": "drop",

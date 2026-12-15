@@ -1,7 +1,7 @@
 {
   "id": "progressive-payments.yookassa",
   "name": "YooKassa payment provider",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "extension_contract": "2.0",
   "cms_compatibility": ">=1.0.0-rc.37.1 <2.0.0",
   "entrypoint": {

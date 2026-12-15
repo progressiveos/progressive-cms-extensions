@@ -2,7 +2,8 @@ Progressive CMS
 Copyright 2026 Progressive OS Ltd.
 
 First-party code, official Agent Skills and reference materials are licensed
-under the Apache License, Version 2.0. Third-party components retain their own
+under GNU AGPL version 3 only (AGPL-3.0-only) as of 15 December 2026.
+Earlier Apache-2.0 grants remain in effect. Third-party components retain their own
 licenses and notices; see THIRD_PARTY_NOTICES.md and the distributed license files.
 
 Progressive CMS names and logos are subject to TRADEMARKS.md. This notice does

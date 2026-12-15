@@ -38,8 +38,8 @@ for a pool-bound module. Permissions outside the platform registry require
 
 ## License
 
-First-party packages and examples are Apache-2.0. See LICENSE, NOTICE and
+Starting with the RC43 package set, first-party packages and examples are AGPL-3.0-only. Earlier Apache-2.0 releases retain their grants. When distributing these packages together with Core, include the matching package source, build files and notices. For modified network versions, offer corresponding source to remote users. See LICENSE, NOTICE and
 THIRD_PARTY_NOTICES.md. Progressive Shop and the Registry/Cloud control plane
-are not part of this repository. Third-party extensions may use their own licenses.
+are not part of this repository. Consider integration and distribution when determining the applicable terms of third-party extensions.
 
 Run the packaging regression with `node --test tests/pack.test.mjs`.

@@ -1,8 +1,9 @@
 {
   "schema": "pcms-public-source/1",
+  "license": "AGPL-3.0-only",
   "channel": "Public Beta",
-  "version": "1.0.0-rc.42",
-  "core": "9a0174632f642aeb33db9e3a0ebb15df3b48bfc6",
-  "extensions": "6fd5d1ce22dc1e572b6f79f5833a648c2f5dcf6f",
-  "docs": "48572feea28885015ed21bce1603c8b0afe95f81"
+  "version": "1.0.0-rc.43",
+  "core": "5240445a3e3b0a7103af384d96dabe517d1d2dc7",
+  "extensions": "9d6945eda7096e096da1874513123cb5d55dc5b8",
+  "docs": "e4788c9dfc2eed0d2fc5967660cca297753e0933"
 }
